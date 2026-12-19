@@ -106,27 +106,45 @@ final readonly class RemoteCall
         string $text,
         array $secrets
     ): string {
-        // What no column takes: bytes that are no UTF-8, and NUL.
-        $text = str_replace("\0", '', mb_scrub($text));
-
-        foreach ($secrets as $secret) {
-            if (strlen((string) $secret) >= self::SECRET_MIN_LENGTH) {
-                // As it is, and as an address writes it.
-                $text = str_replace([$secret, rawurlencode($secret), urlencode($secret)], self::REDACTED, $text);
-            }
-        }
+        $secrets = array_filter($secrets, static fn (?string $secret): bool => strlen((string) $secret) >= self::SECRET_MIN_LENGTH);
+        // The longest first: a secret beginning another would otherwise leave its end behind.
+        usort($secrets, static fn (string $first, string $second): int => strlen($second) <=> strlen($first));
 
         $names = implode('|', array_map(static fn (string $name): string => preg_quote($name, '/'), self::SECRET_QUERY_PARAMETERS));
 
         return mb_substr(
             preg_replace(
-                ['#(?<=://)[^/?\#@\s"\']+@#', '/([?&](?:'.$names.')=)[^&\s"\'#]+/i'],
-                ['', '$1'.self::REDACTED],
-                $text
+                [
+                    ...array_map(self::getSecretPattern(...), $secrets),
+                    // The user and password: whatever comes before the last `@` of where the address goes.
+                    '#(?<=://)[^/?\#\s]*@#',
+                    '/([?&](?:'.$names.')=)[^&\s"\'#]+/i',
+                ],
+                [...array_fill(0, count($secrets), self::REDACTED), '', '$1'.self::REDACTED],
+                // What no column takes: bytes that are no UTF-8, and NUL.
+                str_replace("\0", '', mb_scrub($text))
             // A text the patterns could not be run over is not kept at all.
             ) ?? self::REDACTED,
             0,
             self::TEXT_LENGTH
         );
+    }
+
+    /**
+     * The secret as it is and as an address writes it, each character escaped
+     * or not: a client escapes some and leaves others.
+     */
+    private static function getSecretPattern(string $secret): string
+    {
+        return '/'.implode('', array_map(
+            static fn (string $byte): string => sprintf(
+                '(?:%s|%%%02X|%%%02x%s)',
+                preg_quote($byte, '/'),
+                ord($byte),
+                ord($byte),
+                ' ' === $byte ? '|\+' : ''
+            ),
+            str_split($secret)
+        )).'/';
     }
 }

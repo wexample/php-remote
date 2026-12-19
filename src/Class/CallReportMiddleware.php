@@ -85,8 +85,8 @@ final readonly class CallReportMiddleware
      */
     private static function readExcerpt(StreamInterface $body): ?string
     {
-        // A body streamed to whoever asked is theirs alone to read.
-        if (! $body->isSeekable()) {
+        // A body streamed to whoever asked is theirs alone to read; one written to a file may not be read at all.
+        if (! $body->isSeekable() || ! $body->isReadable()) {
             return null;
         }
 

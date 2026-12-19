@@ -91,9 +91,9 @@ A call is dispatched as a signal is — the `RemoteCall` is the event — and ne
 
 It is made to be kept, so it holds no credential it can recognise:
 
-- the address loses its user and password;
+- the address loses its user and password, whatever they are made of;
 - the value of a query parameter named like a credential — `RemoteCall::SECRET_QUERY_PARAMETERS`: `key`, `api_key`, `token`, `access_token`, `secret`, `signature`… — is replaced by `[redacted]`;
-- so is every occurrence of a secret given at its making (`secrets`), in the address, the error and the excerpt alike: an address carrying a token under a name that says nothing, an answer quoting the key it refuses. A php-api client's key is given by the factory. A secret shorter than six characters is too common a text to be told from the address around it, and is left to the name of its parameter.
+- so is every occurrence of a secret given at its making (`secrets`), in the address, the error and the excerpt alike, as it is or as an address writes it — each character escaped or not, a client escaping some and leaving others: an address carrying a token under a name that says nothing, an answer quoting the key it refuses. A php-api client's key is given by the factory. A secret shorter than six characters is too common a text to be told from the address around it, and is left to the name of its parameter.
 
 The headers and what was sent are no part of it. An address, an error and an excerpt are each kept up to `RemoteCall::TEXT_LENGTH` characters.
 

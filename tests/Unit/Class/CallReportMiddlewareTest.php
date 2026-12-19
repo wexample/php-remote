@@ -9,6 +9,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\TestCase;
 use Wexample\PhpApi\Common\Client;
 use Wexample\PhpApi\Common\ClientOptions;
@@ -71,6 +72,23 @@ class CallReportMiddlewareTest extends TestCase
         $this->assertSame(422, $call->statusCode);
         $this->assertSame('{"message": "The key [redacted] is not allowed here."}', $call->excerpt);
         $this->assertTrue($call->isFailure());
+    }
+
+    public function testAnErrorWrittenToAFileThatCannotBeReadIsReportedWithoutWhatItAnswered(): void
+    {
+        $path = sys_get_temp_dir().'/call-report-'.bin2hex(random_bytes(4));
+        $this->handler->append(new Response(503, [], Utils::streamFor(fopen($path, 'w'))));
+
+        try {
+            $this->client()->get('file');
+            $this->fail('An error status is raised.');
+        } catch (ApiException) {
+        } finally {
+            unlink($path);
+        }
+
+        $this->assertSame(503, $this->calls()[0]->statusCode);
+        $this->assertNull($this->calls()[0]->excerpt);
     }
 
     public function testARequestThatNeverGotAnAnswerIsReportedWithWhatTheTransportSays(): void

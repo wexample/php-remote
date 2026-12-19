@@ -35,6 +35,42 @@ class RemoteCallTest extends TestCase
         $this->assertSame('{"error": "token [redacted] is revoked"}', $call->excerpt);
     }
 
+    public function testASecretIsFoundHoweverTheAddressEscapesIt(): void
+    {
+        $secret = 'ab/cd+ef g==';
+
+        foreach ([
+            'as it is' => 'ab/cd+ef g==',
+            'escaped whole' => 'ab%2Fcd%2Bef%20g%3D%3D',
+            'escaped as a form' => 'ab%2Fcd%2Bef+g%3D%3D',
+            // Symfony's `query` leaves the slash, escapes the rest.
+            'escaped in part' => 'ab/cd%2Bef%20g%3D%3D',
+            'escaped in lower case' => 'ab%2fcd%2bef%20g%3d%3d',
+        ] as $form => $written) {
+            $this->assertSame(
+                'https://flex.test/statement?t=[redacted]&q=42',
+                new RemoteCall('flex', 'GET', 'https://flex.test/statement?t='.$written.'&q=42', secrets: [$secret])->url,
+                $form
+            );
+        }
+    }
+
+    public function testASecretBeginningAnotherLeavesNothingOfTheLongerOne(): void
+    {
+        $call = new RemoteCall('demo', 'GET', 'https://demo.test/a/abcdefghij/b/abcdef', secrets: ['abcdef', 'abcdefghij']);
+
+        $this->assertSame('https://demo.test/a/[redacted]/b/[redacted]', $call->url);
+    }
+
+    public function testAPasswordIsRemovedWhateverItIsMadeOf(): void
+    {
+        $this->assertSame('http://host.test/path', new RemoteCall('demo', 'GET', "http://bob:it's@host.test/path")->url);
+        $this->assertSame('http://host.test/path', new RemoteCall('demo', 'GET', 'http://bob:pa@ss@host.test/path')->url);
+        // What comes after where the address goes is no user: a mail in a path, in a query.
+        $this->assertSame('http://host.test/users/bob@host.test?mail=bob@host.test', new RemoteCall('demo', 'GET', 'http://host.test/users/bob@host.test?mail=bob@host.test')->url);
+        $this->assertSame('Refused "http://host.test/path" for bob@host.test', new RemoteCall('demo', 'GET', 'http://host.test/', error: 'Refused "http://bob:secret@host.test/path" for bob@host.test')->error);
+    }
+
     public function testASecretTooShortToBeToldApartIsLeftToTheNameOfItsParameter(): void
     {
         $call = new RemoteCall('demo', 'GET', 'https://key.demo.test/keys?key=key', secrets: ['key', '', null]);
