@@ -16,6 +16,14 @@ final class RenderServerRemote implements RemoteInterface
 
 A check may throw instead of returning `down()`: the registry reports the exception message. It also measures the latency, so a remote only says whether it answers.
 
+A check asks once, without trying again, within `RemoteInterface::CHECK_TIMEOUT` (ten seconds): a status page checks every remote in turn, and none may hold it.
+
+What is checked outside the registry — an account built at the call, which is no remote of its own — is timed the same way:
+
+```php
+$status = RemoteStatus::measure(fn (): RemoteStatus => $this->signIn($access));   // Down with the message when it throws
+```
+
 ## The registry
 
 ```php
@@ -45,7 +53,7 @@ $client = (new ApiClientFactory())->create($definition, $rateLimiter);
 $remote = new ApiClientRemote($definition, $client);
 ```
 
-The class must keep the constructor of php-api's `Client`. An empty header is left out. The remote reads `Unconfigured` while the base URL, or a required key, is empty; otherwise its check requests the client's `PING_PATH`.
+The class must keep the constructor of php-api's `Client`. An empty header is left out. The remote reads `Unconfigured` while the base URL, or a required key, is empty; otherwise its check requests the client's `PING_PATH` — once, whatever retries the options allow.
 
 `$rateLimiter` is optional: any `RateLimiterInterface`, whose `acquire()` returns once a request may go. Backing it with a store shared by every process of the app is the framework's part.
 
@@ -79,3 +87,5 @@ $points = $guard->attempt($senat, fn () => $senat->fetchReport($day), []);
 ```
 
 Any `Exception` the call raises is reported as a failure, code `call_failed` (`RemoteGuard::CODE_CALL_FAILED`), and the fallback is returned; a call that works reports the recovery. A `LogicException` or an `Error` is the app's own bug and goes through. A remote reports an answer it can no longer read with `RemoteException`, which carries its key.
+
+A remote asked while a setting it needs is empty raises `RemoteNotConfiguredException` — or its own exception marked `RemoteNotConfiguredExceptionInterface`, for a family keeping one. Nothing failed outside: the guard returns the fallback and reports nothing, as a check reading `Unconfigured` signals nothing.

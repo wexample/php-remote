@@ -30,7 +30,8 @@ final readonly class ApiClientRemote implements RemoteInterface
     }
 
     /**
-     * Requests the client's PING_PATH. An error status or a transport failure
+     * Requests the client's PING_PATH, once and within CHECK_TIMEOUT whatever
+     * retries its options allow. An error status or a transport failure
      * raises php-api's ApiException, which the registry reports as Down with
      * its message — more useful than checkConnection()'s bare boolean.
      */
@@ -42,7 +43,9 @@ final readonly class ApiClientRemote implements RemoteInterface
             return RemoteStatus::unconfigured('Missing: '.implode(', ', $missing).'.');
         }
 
-        $this->client->request(HttpMethod::GET, $this->client::PING_PATH);
+        $this->client
+            ->withOptions($this->client->getOptions()->forSingleAttempt(self::CHECK_TIMEOUT))
+            ->request(HttpMethod::GET, $this->client::PING_PATH);
 
         return RemoteStatus::up();
     }

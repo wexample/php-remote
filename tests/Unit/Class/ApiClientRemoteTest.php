@@ -8,6 +8,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
+use Wexample\PhpApi\Common\ClientOptions;
 use Wexample\PhpRemote\Class\ApiClientFactory;
 use Wexample\PhpRemote\Class\ApiClientRemote;
 use Wexample\PhpRemote\Class\ClientDefinition;
@@ -48,6 +49,23 @@ class ApiClientRemoteTest extends TestCase
 
         $this->assertSame(RemoteState::Down, $status->state);
         $this->assertStringContainsString('HTTP 503', $status->message);
+    }
+
+    public function testTheCheckAsksOnceWhateverRetriesTheClientIsAllowed(): void
+    {
+        $this->handler->append(new Response(503), new Response(200));
+
+        $status = $this->check(new ClientDefinition(
+            key: 'demo',
+            label: 'Demo API',
+            baseUrl: 'https://demo.test',
+            options: new ClientOptions(timeout: 120, retries: 3, retryDelay: 30),
+        ));
+
+        $this->assertSame(RemoteState::Down, $status->state);
+        // The second answer was never asked for.
+        $this->assertCount(1, $this->handler);
+        $this->assertSame(ApiClientRemote::CHECK_TIMEOUT, $this->handler->getLastOptions()['timeout']);
     }
 
     public function testMissingSettingsLeaveTheRemoteUnconfigured(): void

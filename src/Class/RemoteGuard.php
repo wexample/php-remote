@@ -7,6 +7,7 @@ namespace Wexample\PhpRemote\Class;
 use Exception;
 use LogicException;
 use Wexample\PhpRemote\Interface\RemoteInterface;
+use Wexample\PhpRemote\Interface\RemoteNotConfiguredExceptionInterface;
 
 /**
  * Runs a call to a remote so that its failure does not stop the app: the failure
@@ -19,6 +20,9 @@ use Wexample\PhpRemote\Interface\RemoteInterface;
  * errors, error statuses, `RemoteException` for an answer that can no longer be
  * read. A `LogicException` or an `Error` (a `TypeError`…) is the app's own bug
  * and goes through.
+ *
+ * A remote not configured did not fail: the fallback is returned and nothing is
+ * reported, as a check reading Unconfigured signals nothing.
  */
 final readonly class RemoteGuard
 {
@@ -45,6 +49,8 @@ final readonly class RemoteGuard
     ): mixed {
         try {
             $result = $call();
+        } catch (RemoteNotConfiguredExceptionInterface) {
+            return $fallback;
         } catch (LogicException $exception) {
             throw $exception;
         } catch (Exception $exception) {

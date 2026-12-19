@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Wexample\PhpRemote\Class;
 
 use LogicException;
-use Throwable;
 use Wexample\PhpRemote\Enum\RemoteState;
 use Wexample\PhpRemote\Interface\RemoteInterface;
 
@@ -62,8 +61,8 @@ class RemoteRegistry
     }
 
     /**
-     * Times the remote's own check. A remote that throws is reported Down with
-     * the exception message: one broken remote must not hide the others.
+     * The remote's own check, timed; a remote that throws reads Down with the
+     * exception message (RemoteStatus::measure).
      *
      * A Down status is signalled as a failure (`down`), an Up one as its recovery;
      * Unconfigured is the app's configuration, not the remote's doing, and signals
@@ -71,14 +70,7 @@ class RemoteRegistry
      */
     public function check(string $key): RemoteStatus
     {
-        $remote = $this->get($key);
-        $start = hrtime(true);
-
-        try {
-            $status = $remote->checkStatus();
-        } catch (Throwable $exception) {
-            $status = RemoteStatus::down($exception->getMessage());
-        }
+        $status = RemoteStatus::measure($this->get($key)->checkStatus(...));
 
         match ($status->state) {
             RemoteState::Down => $this->reporter->failure($key, self::CODE_DOWN, (string) $status->message),
@@ -86,7 +78,7 @@ class RemoteRegistry
             RemoteState::Unconfigured => null,
         };
 
-        return $status->withLatency((hrtime(true) - $start) / 1_000_000);
+        return $status;
     }
 
     /**

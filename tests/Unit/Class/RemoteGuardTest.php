@@ -13,6 +13,7 @@ use Wexample\PhpRemote\Class\RemoteReporter;
 use Wexample\PhpRemote\Class\RemoteSignal;
 use Wexample\PhpRemote\Enum\RemoteSignalKind;
 use Wexample\PhpRemote\Exception\RemoteException;
+use Wexample\PhpRemote\Exception\RemoteNotConfiguredException;
 use Wexample\PhpRemote\Tests\Fixtures\Remote\ReachableRemote;
 use Wexample\PhpRemote\Tests\Fixtures\Reporter\RecordingDispatcher;
 
@@ -51,6 +52,20 @@ class RemoteGuardTest extends TestCase
     public function testAnyExceptionOfTheTransportIsAFailure(): void
     {
         $this->assertNull((new RemoteGuard())->attempt(new ReachableRemote(), static fn (): never => throw new RuntimeException('Connection refused')));
+    }
+
+    public function testARemoteNotConfiguredGivesTheFallbackAndReportsNothing(): void
+    {
+        $dispatcher = new RecordingDispatcher();
+
+        $result = (new RemoteGuard(new RemoteReporter($dispatcher)))->attempt(
+            new ReachableRemote(),
+            static fn (): never => throw new RemoteNotConfiguredException('reachable', 'No address.'),
+            []
+        );
+
+        $this->assertSame([], $result);
+        $this->assertSame([], $dispatcher->events);
     }
 
     public function testABugOfTheAppGoesThrough(): void
