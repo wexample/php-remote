@@ -2,4 +2,6 @@
 
 It is not a transport. Anything implementing `RemoteInterface` is a remote, whatever library it talks through. For HTTP APIs built on `wexample/php-api`, it also builds the client from a plain definition — base URL, key, headers, `ClientOptions` — and can hold each request back until a rate limiter grants it.
 
+It also tells what each request was — a `RemoteCall` per request: where it went, how it ended, how long it took, what an error answered, and no credential —, for whoever keeps the traffic.
+
 The framework integration lives elsewhere: `symfony-remote` registers remotes through autoconfiguration, declares clients in YAML, backs the rate limiter with Symfony's and adds the `remote:status` command.

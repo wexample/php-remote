@@ -14,13 +14,19 @@ Everything lives under `Wexample\PhpRemote\` (PSR-4 on `src/`): `Interface/` the
 
 {{ path("src/Class/RemoteSignal.php") }} is the one shape of what a remote tells: a key, a {{ path("src/Enum/RemoteSignalKind.php") }}, a code, a message, a context, a fingerprint. {{ path("src/Class/RemoteReporter.php") }} sends it: dispatched as is through a PSR-14 dispatcher — the signal is the event, so listeners subscribe to its class — and logged through PSR-3, a recovery excepted. Both are optional, so a remote reports whatever the app listens to. The guard reports `call_failed` and its recovery; the registry, `down` and its recovery, from each check.
 
+### Calls
+
+{{ path("src/Class/RemoteCall.php") }} is the one shape of a request that left, whatever it left through. It redacts in its constructor, so that none exists holding a credential it could have recognised: the user and password of the address, the value of the query parameters of `SECRET_QUERY_PARAMETERS`, each secret given — as it is and as an address writes it —, then cuts what no column takes (bytes that are no UTF-8, NUL, the characters past `TEXT_LENGTH`). The same pass runs over the error and the excerpt, which quote the address. The secrets are an argument and no property: they are not kept either.
+
+`RemoteReporter::call()` dispatches it and logs nothing but what a listener raises, which stops there: the call is told from inside the transport, where an exception would fail the request itself. A text the patterns cannot be run over is replaced whole rather than kept as it came. {{ path("src/Class/CallReportMiddleware.php") }} is how a php-api client tells its own: the factory pushes it last on the handler stack when it is given a reporter, so it sits closest to the handler — past the limiter, under Guzzle's redirections and its `http_errors` — and sees each transfer with the status the remote answered, once per attempt of a request php-api tries again. It reports when the handler's promise settles, times the transfer around it, and reads the excerpt of an error from a seekable body which it leaves where it was: whoever asked reads it after.
+
 {{ path("src/Class/RemoteStatus.php") }} is a readonly value: a {{ path("src/Enum/RemoteState.php") }} (`Up`, `Down`, `Unconfigured`), a message, the latency in milliseconds and the check date.
 
 ### php-api clients
 
 {{ path("src/Class/ClientDefinition.php") }} is what a client is built from, its values possibly empty. It answers `getMissingSettings()` (an empty base URL, or a required key resolving empty) and carries php-api's `ClientOptions` as is.
 
-{{ path("src/Class/ApiClientFactory.php") }} builds the Guzzle client itself, on a given handler stack or a fresh one, so it can push {{ path("src/Class/RateLimitMiddleware.php") }} on it, then calls the definition's class with php-api `Client`'s constructor. The middleware sits in the Guzzle stack rather than in a `Client` subclass, so it works for any client class.
+{{ path("src/Class/ApiClientFactory.php") }} builds the Guzzle client itself, on a given handler stack or a fresh one, so it can push {{ path("src/Class/RateLimitMiddleware.php") }} on it — and what reports the calls, above —, then calls the definition's class with php-api `Client`'s constructor. The middleware sits in the Guzzle stack rather than in a `Client` subclass, so it works for any client class.
 
 {{ path("src/Class/ApiClientRemote.php") }} is the remote of such a client. Its check reports `Unconfigured` for missing settings, and otherwise requests the client's `PING_PATH`: an error raises php-api's `ApiException`, which the registry reports with its message — more useful than `checkConnection()`'s boolean. It asks through a copy of the client taking the options of a single attempt (`withOptions()`, `forSingleAttempt()`): the retries a client is allowed are for its calls, not for its check.
 

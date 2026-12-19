@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Wexample\PhpRemote\Class;
 
+use Exception;
+use LogicException;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Wexample\PhpRemote\Enum\RemoteSignalKind;
@@ -12,7 +14,8 @@ use Wexample\PhpRemote\Enum\RemoteSignalKind;
  * Where a remote says what happened to it: each RemoteSignal is dispatched as
  * a PSR-14 event — the signal itself is the event — and written to the log,
  * a failure as a warning, an anomaly as a notice. A recovery is dispatched
- * only: it comes with every call that works.
+ * only: it comes with every call that works. So is a RemoteCall, the request
+ * itself: there is one per request, for whoever keeps the traffic.
  *
  * Without a dispatcher and a logger, nothing is told: a remote reports in its
  * code whatever the app listens to.
@@ -36,6 +39,27 @@ final readonly class RemoteReporter
         }
 
         $this->dispatcher?->dispatch($signal);
+    }
+
+    /**
+     * A request that left and what came back, told by the transport it left
+     * through. Whoever keeps the calls failing does not fail the request it is
+     * told of: what it raises is logged and goes no further, a bug of its own
+     * — a `LogicException`, an `Error` — excepted.
+     */
+    public function call(RemoteCall $call): void
+    {
+        try {
+            $this->dispatcher?->dispatch($call);
+        } catch (LogicException $exception) {
+            throw $exception;
+        } catch (Exception $exception) {
+            $this->logger?->error('A request to "{host}" could not be told: {message}', [
+                'host' => $call->getHost(),
+                'message' => $exception->getMessage(),
+                'exception' => $exception::class,
+            ]);
+        }
     }
 
     /**

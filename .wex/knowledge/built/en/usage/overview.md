@@ -76,6 +76,27 @@ The signal itself is the dispatched event: an incident tracker, a history, a cou
 
 The registry signals what its checks find: `Down` as a failure, `Up` as its recovery, both under the code `down` (`RemoteRegistry::CODE_DOWN`).
 
+## The requests themselves
+
+Beside what a remote tells of itself, each request it makes is told as it went — a `RemoteCall`: the remote's key, the method, the address, the status (0 when nothing came), the milliseconds the transfer took, the bytes sent and received, the transport's error when nothing usable came, and the beginning of what an error status answered.
+
+```php
+$factory = new ApiClientFactory(reporter: $reporter);   // every client it builds tells its requests
+
+// Any other transport tells its own.
+$reporter->call(new RemoteCall('render_server', 'POST', $url, 502, 412.0, excerpt: $body, secrets: [$token]));
+```
+
+A call is dispatched as a signal is — the `RemoteCall` is the event — and never logged: there is one per request, each attempt of a request tried again and each redirection followed included. What a listener raises is logged and goes no further — a bug of its own, a `LogicException` or an `Error`, excepted —: whoever keeps the calls failing does not fail the request it is told of. `isFailure()` says whether nothing usable came, `getHost()` where it went.
+
+It is made to be kept, so it holds no credential it can recognise:
+
+- the address loses its user and password;
+- the value of a query parameter named like a credential — `RemoteCall::SECRET_QUERY_PARAMETERS`: `key`, `api_key`, `token`, `access_token`, `secret`, `signature`… — is replaced by `[redacted]`;
+- so is every occurrence of a secret given at its making (`secrets`), in the address, the error and the excerpt alike: an address carrying a token under a name that says nothing, an answer quoting the key it refuses. A php-api client's key is given by the factory. A secret shorter than six characters is too common a text to be told from the address around it, and is left to the name of its parameter.
+
+The headers and what was sent are no part of it. An address, an error and an excerpt are each kept up to `RemoteCall::TEXT_LENGTH` characters.
+
 ## A call that may fail
 
 A remote can stop answering, or change its format, at any time. Where the app can do without what it would have given — an import going on with the next item, a page rendered without a block —, run the call through the guard:
