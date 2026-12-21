@@ -130,7 +130,7 @@ final readonly class RemoteCall
                 [...array_fill(0, count($secrets), self::REDACTED), '', '$1'.self::REDACTED],
                 // What no column takes: bytes that are no UTF-8, and NUL.
                 str_replace("\0", '', mb_scrub($text))
-            // A text the patterns could not be run over is not kept at all.
+                // A text the patterns could not be run over is not kept at all.
             ) ?? self::REDACTED,
             0,
             self::TEXT_LENGTH
