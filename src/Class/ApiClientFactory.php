@@ -4,28 +4,25 @@ declare(strict_types=1);
 
 namespace Wexample\PhpRemote\Class;
 
-use GuzzleHttp\Client as GuzzleClient;
-use GuzzleHttp\HandlerStack;
 use Wexample\PhpApi\Common\Client;
+use Wexample\PhpApi\Helper\TransportHelper;
+use Wexample\PhpApi\Interface\TransportInterface;
 use Wexample\PhpRemote\Interface\RateLimiterInterface;
 
 /**
- * Builds php-api clients from their definition. It builds the Guzzle client
- * itself, so that a rate limiter can join its handler stack, and what reports
- * each request when a reporter is given.
+ * Builds php-api clients from their definition, each on a transport of its
+ * own: the one given — what php-api sends through by default otherwise —,
+ * held by the rate limiter of the remote, and reporting each request when a
+ * reporter is given.
  */
 class ApiClientFactory
 {
-    public const string MIDDLEWARE_RATE_LIMIT = 'wexample_remote_rate_limit';
-
-    public const string MIDDLEWARE_CALL_REPORT = 'wexample_remote_call_report';
-
     /**
-     * @param HandlerStack|null   $handlerStack Guzzle handlers to build on; tests pass a mock.
-     * @param RemoteReporter|null $reporter     told each request the clients make, as a RemoteCall
+     * @param TransportInterface|null $transport what the clients send through; tests pass php-api's MockTransport
+     * @param RemoteReporter|null     $reporter  told each request the clients make, as a RemoteCall
      */
     public function __construct(
-        private readonly ?HandlerStack $handlerStack = null,
+        private readonly ?TransportInterface $transport = null,
         private readonly ?RemoteReporter $reporter = null,
     ) {
     }
@@ -34,29 +31,35 @@ class ApiClientFactory
         ClientDefinition $definition,
         ?RateLimiterInterface $rateLimiter = null,
     ): Client {
-        $baseUrl = rtrim((string) $definition->baseUrl, '/').'/';
-        $stack = $this->handlerStack ? clone $this->handlerStack : HandlerStack::create();
+        $transport = $this->createTransport($definition);
 
         if ($rateLimiter) {
-            $stack->push(new RateLimitMiddleware($rateLimiter), self::MIDDLEWARE_RATE_LIMIT);
-        }
-
-        if ($this->reporter) {
-            // Pushed last: what it reports went past the limiter, and is each transfer of a request tried again.
-            $stack->push(
-                new CallReportMiddleware($this->reporter, $definition->key, [$definition->apiKey]),
-                self::MIDDLEWARE_CALL_REPORT
-            );
+            // Outermost: what the transport reports went past the limiter.
+            $transport = new RateLimitedTransport($transport, $rateLimiter);
         }
 
         $class = $definition->class;
 
         return new $class(
-            $baseUrl,
+            rtrim((string) $definition->baseUrl, '/').'/',
             '' === $definition->apiKey ? null : $definition->apiKey,
-            new GuzzleClient(['base_uri' => $baseUrl, 'handler' => $stack]),
+            $transport,
             $definition->getHeaders(),
             $definition->options,
         );
+    }
+
+    /**
+     * What the client of a definition sends through, each request told under
+     * its key. A factory sending through an HTTP client that reports its own
+     * requests returns it here, signed with the key instead.
+     */
+    protected function createTransport(ClientDefinition $definition): TransportInterface
+    {
+        $transport = $this->transport ?? TransportHelper::create();
+
+        return $this->reporter
+            ? new ReportingTransport($transport, $this->reporter, $definition->key, [$definition->apiKey])
+            : $transport;
     }
 }

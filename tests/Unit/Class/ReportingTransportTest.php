@@ -4,26 +4,29 @@ declare(strict_types=1);
 
 namespace Wexample\PhpRemote\Tests\Unit\Class;
 
-use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\TestCase;
 use Wexample\PhpApi\Common\Client;
+use Wexample\PhpApi\Class\MockTransport;
 use Wexample\PhpApi\Common\ClientOptions;
 use Wexample\PhpApi\Exceptions\ApiException;
 use Wexample\PhpRemote\Class\ApiClientFactory;
 use Wexample\PhpRemote\Class\ClientDefinition;
 use Wexample\PhpRemote\Class\RemoteCall;
 use Wexample\PhpRemote\Class\RemoteReporter;
+use Wexample\PhpRemote\Tests\Fixtures\RateLimiter\CountingRateLimiter;
 use Wexample\PhpRemote\Tests\Fixtures\Reporter\RecordingDispatcher;
 use Wexample\PhpRemote\Tests\Fixtures\Reporter\RecordingLogger;
+use Wexample\PhpRemote\Tests\Fixtures\Transport\NetworkFailure;
 
-class CallReportMiddlewareTest extends TestCase
+/**
+ * The clients of a factory given a reporter: each request they send is told.
+ */
+class ReportingTransportTest extends TestCase
 {
-    private MockHandler $handler;
+    private MockTransport $transport;
 
     private RecordingDispatcher $dispatcher;
 
@@ -31,14 +34,14 @@ class CallReportMiddlewareTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->handler = new MockHandler();
+        $this->transport = new MockTransport();
         $this->dispatcher = new RecordingDispatcher();
         $this->logger = new RecordingLogger();
     }
 
     public function testEachRequestIsReportedUnderTheKeyOfItsRemote(): void
     {
-        $this->handler->append(new Response(200, [], '{"things": []}'));
+        $this->transport->append(new Response(200, [], '{"things": []}'));
 
         $this->client()->post('things?page=2', ['body' => 'name=thing']);
 
@@ -59,7 +62,7 @@ class CallReportMiddlewareTest extends TestCase
 
     public function testAnErrorStatusIsReportedWithTheBeginningOfWhatItAnsweredLeftToRead(): void
     {
-        $this->handler->append(new Response(422, [], '{"message": "The key s3cr3t-k3y is not allowed here."}'));
+        $this->transport->append(new Response(422, [], '{"message": "The key s3cr3t-k3y is not allowed here."}'));
 
         try {
             $this->client()->get('things');
@@ -77,7 +80,7 @@ class CallReportMiddlewareTest extends TestCase
     public function testAnErrorWrittenToAFileThatCannotBeReadIsReportedWithoutWhatItAnswered(): void
     {
         $path = sys_get_temp_dir().'/call-report-'.bin2hex(random_bytes(4));
-        $this->handler->append(new Response(503, [], Utils::streamFor(fopen($path, 'w'))));
+        $this->transport->append(new Response(503, [], Utils::streamFor(fopen($path, 'w'))));
 
         try {
             $this->client()->get('file');
@@ -93,7 +96,7 @@ class CallReportMiddlewareTest extends TestCase
 
     public function testARequestThatNeverGotAnAnswerIsReportedWithWhatTheTransportSays(): void
     {
-        $this->handler->append(new ConnectException('Could not resolve host: demo.test', new Request('GET', 'https://demo.test/things')));
+        $this->transport->append(new NetworkFailure('Could not resolve host: demo.test', new Request('GET', 'https://demo.test/things')));
 
         try {
             $this->client()->get('things');
@@ -107,27 +110,36 @@ class CallReportMiddlewareTest extends TestCase
         $this->assertTrue($call->isFailure());
     }
 
-    public function testARequestTriedAgainOrRedirectedIsReportedOncePerTransfer(): void
+    public function testARequestTriedAgainIsReportedOncePerAttempt(): void
     {
-        $this->handler->append(
-            new Response(503),
-            new Response(302, ['Location' => 'https://elsewhere.test/things']),
-            new Response(200),
-        );
+        $this->transport->append(new Response(503), new Response(200));
 
         $this->client(new ClientOptions(retries: 1, retryDelay: 0.0))->get('things');
 
         $this->assertSame(
-            [[503, 'demo.test'], [302, 'demo.test'], [200, 'elsewhere.test']],
-            array_map(static fn (RemoteCall $call): array => [$call->statusCode, $call->getHost()], $this->calls())
+            [503, 200],
+            array_map(static fn (RemoteCall $call): int => $call->statusCode, $this->calls())
         );
+    }
+
+    public function testWhatIsReportedWentPastTheRateLimiter(): void
+    {
+        $limiter = new CountingRateLimiter();
+        $this->transport->append(new Response(200));
+
+        new ApiClientFactory($this->transport, new RemoteReporter($this->dispatcher, $this->logger))
+            ->create(new ClientDefinition(key: 'demo', label: 'Demo', baseUrl: 'https://demo.test'), $limiter)
+            ->get('things');
+
+        $this->assertSame(1, $limiter->acquired);
+        $this->assertCount(1, $this->calls());
     }
 
     public function testNothingIsReportedWithoutAReporter(): void
     {
-        $this->handler->append(new Response(200));
+        $this->transport->append(new Response(200));
 
-        new ApiClientFactory(HandlerStack::create($this->handler))
+        new ApiClientFactory($this->transport)
             ->create(new ClientDefinition(key: 'demo', label: 'Demo', baseUrl: 'https://demo.test'))
             ->get('things');
 
@@ -136,7 +148,7 @@ class CallReportMiddlewareTest extends TestCase
 
     private function client(ClientOptions $options = new ClientOptions()): Client
     {
-        return new ApiClientFactory(HandlerStack::create($this->handler), new RemoteReporter($this->dispatcher, $this->logger))
+        return new ApiClientFactory($this->transport, new RemoteReporter($this->dispatcher, $this->logger))
             ->create(new ClientDefinition(key: 'demo', label: 'Demo', baseUrl: 'https://demo.test', apiKey: 's3cr3t-k3y', options: $options));
     }
 

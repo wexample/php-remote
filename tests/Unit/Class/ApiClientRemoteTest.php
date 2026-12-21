@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Wexample\PhpRemote\Tests\Unit\Class;
 
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
+use Wexample\PhpApi\Class\MockTransport;
 use Wexample\PhpApi\Common\ClientOptions;
 use Wexample\PhpRemote\Class\ApiClientFactory;
 use Wexample\PhpRemote\Class\ApiClientRemote;
@@ -19,16 +18,16 @@ use Wexample\PhpRemote\Tests\Fixtures\Client\DemoApiClient;
 
 class ApiClientRemoteTest extends TestCase
 {
-    private MockHandler $handler;
+    private MockTransport $transport;
 
     protected function setUp(): void
     {
-        $this->handler = new MockHandler();
+        $this->transport = new MockTransport();
     }
 
     public function testAnAnsweringClientIsUp(): void
     {
-        $this->handler->append(new Response(200));
+        $this->transport->append(new Response(200));
 
         $status = $this->check(new ClientDefinition(
             key: 'demo',
@@ -38,12 +37,12 @@ class ApiClientRemoteTest extends TestCase
         ));
 
         $this->assertSame(RemoteState::Up, $status->state);
-        $this->assertSame('/health', $this->handler->getLastRequest()->getUri()->getPath());
+        $this->assertSame('/health', $this->transport->getLastRequest()->getUri()->getPath());
     }
 
     public function testAFailingClientIsDownWithTheReason(): void
     {
-        $this->handler->append(new Response(503));
+        $this->transport->append(new Response(503));
 
         $status = $this->check(new ClientDefinition(key: 'demo', label: 'Demo API', baseUrl: 'https://demo.test'));
 
@@ -53,7 +52,7 @@ class ApiClientRemoteTest extends TestCase
 
     public function testTheCheckAsksOnceWhateverRetriesTheClientIsAllowed(): void
     {
-        $this->handler->append(new Response(503), new Response(200));
+        $this->transport->append(new Response(503), new Response(200));
 
         $status = $this->check(new ClientDefinition(
             key: 'demo',
@@ -64,8 +63,8 @@ class ApiClientRemoteTest extends TestCase
 
         $this->assertSame(RemoteState::Down, $status->state);
         // The second answer was never asked for.
-        $this->assertCount(1, $this->handler);
-        $this->assertSame(ApiClientRemote::CHECK_TIMEOUT, $this->handler->getLastOptions()['timeout']);
+        $this->assertSame(1, $this->transport->countAnswers());
+        $this->assertSame(ApiClientRemote::CHECK_TIMEOUT, $this->transport->getOptions()[0]->timeout);
     }
 
     public function testMissingSettingsLeaveTheRemoteUnconfigured(): void
@@ -74,12 +73,12 @@ class ApiClientRemoteTest extends TestCase
 
         $this->assertSame(RemoteState::Unconfigured, $status->state);
         $this->assertSame('Missing: base_url, api_key.', $status->message);
-        $this->assertCount(0, $this->handler);
+        $this->assertSame([], $this->transport->getRequests());
     }
 
     private function check(ClientDefinition $definition): RemoteStatus
     {
-        $client = (new ApiClientFactory(HandlerStack::create($this->handler)))->create($definition);
+        $client = (new ApiClientFactory($this->transport))->create($definition);
 
         return (new RemoteRegistry([new ApiClientRemote($definition, $client)]))->check($definition->key);
     }
