@@ -10,6 +10,10 @@ use DateTimeImmutable;
  * One request that left and what came back, in the one shape every transport
  * reports. RemoteReporter sends it to whoever keeps the traffic.
  *
+ * What is asked of a remote is not always an HTTP request: a session with a
+ * mail server, a command run against a host are told the same way, without a
+ * status — nothing in them answers one (RemoteOperation).
+ *
  * It is made to be kept, so it holds no credential it can recognise: the
  * address loses its user and password; the value of a query parameter named
  * like a credential and every occurrence of a secret the remote declares are
@@ -55,7 +59,8 @@ final readonly class RemoteCall
 
     /**
      * @param string|null       $remoteKey  the remote asked; null for a request no remote claims
-     * @param int               $statusCode 0 when nothing came
+     * @param int|null          $statusCode 0 when nothing came; null for what has no status to answer,
+     *                                      which then went through unless it says what stopped it
      * @param float             $duration   milliseconds, as the transport times the transfer
      * @param string|null       $error      why nothing usable came, as the transport says it
      * @param string|null       $excerpt    the beginning of what an error status answered
@@ -66,7 +71,7 @@ final readonly class RemoteCall
         public ?string $remoteKey,
         string $method,
         string $url,
-        public int $statusCode = 0,
+        public ?int $statusCode = 0,
         public float $duration = 0.0,
         ?string $error = null,
         ?string $excerpt = null,
@@ -92,11 +97,13 @@ final readonly class RemoteCall
     }
 
     /**
-     * Whether nothing usable came: no answer, one cut on the way, or an error status.
+     * Whether nothing usable came: no answer, one cut on the way, or an error
+     * status — and, of what has no status, only what was stopped.
      */
     public function isFailure(): bool
     {
-        return null !== $this->error || 0 === $this->statusCode || $this->statusCode >= 400;
+        return null !== $this->error
+            || (null !== $this->statusCode && (0 === $this->statusCode || $this->statusCode >= 400));
     }
 
     /**

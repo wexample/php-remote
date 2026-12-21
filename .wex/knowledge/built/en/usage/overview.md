@@ -87,7 +87,19 @@ $factory = new ApiClientFactory(reporter: $reporter);   // every client it build
 $reporter->call(new RemoteCall('render_server', 'POST', $url, 502, 412.0, excerpt: $body, secrets: [$token]));
 ```
 
-A call is dispatched as a signal is — the `RemoteCall` is the event — and never logged: there is one per request, each attempt of a request tried again and each redirection followed included. What a listener raises is logged and goes no further — a bug of its own, a `LogicException` or an `Error`, excepted —: whoever keeps the calls failing does not fail the request it is told of. `isFailure()` says whether nothing usable came, `getHost()` where it went.
+What is asked of a remote is not always an HTTP request: a session with a mail server, a command run against a host. It is told the same way, by the class of ours it goes through — one call for the whole of it, without a status, which went through unless something stopped it:
+
+```php
+$folders = $reporter->observe('imap', 'IMAP', 'imaps://mail.example.org:993', function (RemoteOperation $operation) use ($access): int {
+    $mailbox = $this->open($access, $operation);   // whatever counts the wire adds to it: addSent(), addReceived()
+
+    return count($mailbox->folders()->get());
+}, secrets: [$access->password]);
+```
+
+`observe()` times the work, tells it once it returns or throws — with the message of what it threw, which goes on to whoever asked — and returns what it returned. One row is then one thing asked, however many exchanges it took: a transport that offers a way in for each of its requests is told request by request instead, as the two HTTP clients are.
+
+A call is dispatched as a signal is — the `RemoteCall` is the event — and never logged: there is one per request, each attempt of a request tried again and each redirection followed included. What a listener raises is logged and goes no further — a bug of its own, a `LogicException` or an `Error`, excepted —: whoever keeps the calls failing does not fail the request it is told of. `isFailure()` says whether nothing usable came — of what has no status, whether it was stopped —, `getHost()` where it went.
 
 It is made to be kept, so it holds no credential it can recognise:
 

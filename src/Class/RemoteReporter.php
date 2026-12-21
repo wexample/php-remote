@@ -8,6 +8,8 @@ use Exception;
 use LogicException;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
+use Throwable;
 use Wexample\PhpRemote\Enum\RemoteSignalKind;
 
 /**
@@ -15,7 +17,8 @@ use Wexample\PhpRemote\Enum\RemoteSignalKind;
  * a PSR-14 event — the signal itself is the event — and written to the log,
  * a failure as a warning, an anomaly as a notice. A recovery is dispatched
  * only: it comes with every call that works. So is a RemoteCall, the request
- * itself: there is one per request, for whoever keeps the traffic.
+ * itself: there is one per request, for whoever keeps the traffic. A transport
+ * tells its own requests; what is no HTTP request is told by observe().
  *
  * Without a dispatcher and a logger, nothing is told: a remote reports in its
  * code whatever the app listens to.
@@ -60,6 +63,45 @@ final readonly class RemoteReporter
                 'exception' => $exception::class,
             ]);
         }
+    }
+
+    /**
+     * Runs $work as one thing asked of a remote that is no HTTP request — a
+     * session with a mail server, a command run against a host —, and tells it
+     * as a call once it returns or throws: how long it took, what it counted
+     * over the wire, what stopped it. What it throws goes on to whoever asked.
+     *
+     * @template T
+     *
+     * @param string|null                  $remoteKey the remote asked; null when no remote claims it
+     * @param string                       $method    what is done, as the protocol names it: `IMAP`, `SFTP`
+     * @param string                       $url       where, as an address: `imaps://mail.example.org:993`
+     * @param callable(RemoteOperation): T $work
+     * @param list<string|null>            $secrets   what must not be kept wherever it shows
+     *
+     * @return T
+     */
+    public function observe(
+        ?string $remoteKey,
+        string $method,
+        string $url,
+        callable $work,
+        #[SensitiveParameter]
+        array $secrets = [],
+    ): mixed {
+        $operation = new RemoteOperation($this, $remoteKey, $method, $url, $secrets);
+
+        try {
+            $result = $work($operation);
+        } catch (Throwable $exception) {
+            $operation->end('' === $exception->getMessage() ? $exception::class : $exception->getMessage());
+
+            throw $exception;
+        }
+
+        $operation->end();
+
+        return $result;
     }
 
     /**

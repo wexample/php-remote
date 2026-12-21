@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use RuntimeException;
 use Wexample\PhpRemote\Class\RemoteCall;
+use Wexample\PhpRemote\Class\RemoteOperation;
 use Wexample\PhpRemote\Class\RemoteReporter;
 use Wexample\PhpRemote\Enum\RemoteSignalKind;
 use Wexample\PhpRemote\Tests\Fixtures\Reporter\RecordingDispatcher;
@@ -76,6 +77,74 @@ class RemoteReporterTest extends TestCase
         $this->expectException(LogicException::class);
 
         (new RemoteReporter($broken))->call(new RemoteCall('demo', 'GET', 'https://demo.test/things', 200));
+    }
+
+    public function testWhatIsNoRequestIsToldOnceItIsDoneWithWhatItCounted(): void
+    {
+        $dispatcher = new RecordingDispatcher();
+
+        $folders = (new RemoteReporter($dispatcher))->observe(
+            'imap',
+            'imap',
+            'imaps://me:hunter2-secret@mail.example.org:993',
+            static function (RemoteOperation $operation): int {
+                $operation->addSent(120);
+                $operation->addReceived(4000);
+                $operation->addReceived(96);
+                usleep(2000);
+
+                return 7;
+            },
+            ['hunter2-secret']
+        );
+
+        $this->assertSame(7, $folders);
+        $this->assertCount(1, $dispatcher->events);
+        /** @var RemoteCall $call */
+        $call = $dispatcher->events[0];
+        $this->assertSame(['imap', 'IMAP', 'imaps://mail.example.org:993'], [$call->remoteKey, $call->method, $call->url]);
+        $this->assertNull($call->statusCode);
+        $this->assertNull($call->error);
+        $this->assertFalse($call->isFailure());
+        $this->assertSame([120, 4096], [$call->sentBytes, $call->receivedBytes]);
+        $this->assertGreaterThanOrEqual(2.0, $call->duration);
+    }
+
+    public function testWhatStopsItIsToldAndGoesOnToWhoeverAsked(): void
+    {
+        $dispatcher = new RecordingDispatcher();
+
+        try {
+            (new RemoteReporter($dispatcher))->observe(
+                'imap',
+                'IMAP',
+                'imaps://mail.example.org:993',
+                static fn () => throw new RuntimeException('Login failed for hunter2-secret.'),
+                ['hunter2-secret']
+            );
+            $this->fail('What stopped the work is thrown again.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Login failed for hunter2-secret.', $exception->getMessage());
+        }
+
+        /** @var RemoteCall $call */
+        $call = $dispatcher->events[0];
+        $this->assertTrue($call->isFailure());
+        $this->assertSame('Login failed for '.RemoteCall::REDACTED.'.', $call->error);
+        $this->assertCount(1, $dispatcher->events);
+    }
+
+    public function testAnOperationIsToldOnce(): void
+    {
+        $dispatcher = new RecordingDispatcher();
+        $operation = new RemoteOperation(new RemoteReporter($dispatcher), null, 'SFTP', 'sftp://files.example.org');
+
+        $operation->end('Timed out.');
+        $operation->end();
+
+        $this->assertCount(1, $dispatcher->events);
+        $this->assertNull($dispatcher->events[0]->remoteKey);
+        $this->assertSame('Timed out.', $dispatcher->events[0]->error);
     }
 
     public function testAFailureIsAWarning(): void

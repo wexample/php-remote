@@ -15,6 +15,7 @@ A remote is described alike in the three languages of the suite. This table says
 | Signals: failure, anomaly, recovery | php-remote `RemoteSignal`, `RemoteSignalKind`, `RemoteReporter` | to port | — |
 | A call that may fail | php-remote `RemoteGuard` | to port | — |
 | Each request as it went, no credential in it | php-remote `RemoteCall`, `RemoteReporter::call()`, `CallReportMiddleware`; symfony-remote `ReportingHttpClient` | to port | — |
+| What is asked that is no HTTP request, told as one call without a status | php-remote `RemoteOperation`, `RemoteReporter::observe()` | to port | — |
 | The outside failed, with the remote's key | php-remote `RemoteException` | to port | — |
 | Asked while a setting is missing | php-remote `RemoteNotConfiguredException` | to port | — |
 | A quota shared by every process | php-remote `RateLimiterInterface`, symfony-remote `SymfonyRateLimiter` | — (one instance: `rate_limit_delay`) | — (one client: `rateLimitDelay`) |

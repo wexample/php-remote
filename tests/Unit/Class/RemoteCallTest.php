@@ -109,6 +109,14 @@ class RemoteCallTest extends TestCase
         $this->assertTrue(new RemoteCall('demo', 'GET', 'https://demo.test/', 200, error: 'Transfer closed with 12 bytes remaining.')->isFailure());
     }
 
+    public function testWhatHasNoStatusFailsOnlyWhenItIsStopped(): void
+    {
+        // A session with a mail server: nothing in it answers a status.
+        $this->assertFalse((new RemoteCall('imap', 'IMAP', 'imaps://mail.example.org:993', null))->isFailure());
+        $this->assertTrue((new RemoteCall('imap', 'IMAP', 'imaps://mail.example.org:993', null, error: 'Connection refused.'))->isFailure());
+        $this->assertSame('mail.example.org:993', (new RemoteCall('imap', 'IMAP', 'imaps://mail.example.org:993', null))->getHost());
+    }
+
     public function testARequestNoRemoteClaimsHasNoKey(): void
     {
         $call = new RemoteCall(null, 'POST', 'http://localhost/hook');
