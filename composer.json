@@ -3,7 +3,7 @@
   "description": "Registry, health checks and php-api client building for the external services a PHP app talks to",
   "type": "library",
   "license": "MIT",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "autoload": {
     "psr-4": {
       "Wexample\\PhpRemote\\": "src/"
@@ -26,7 +26,7 @@
     "psr/event-dispatcher": "^1.0",
     "psr/http-message": "^1.1 || ^2.0",
     "psr/log": "^2.0 || ^3.0",
-    "wexample/php-api": ">=5.1.0"
+    "wexample/php-api": ">=6.0.0"
   },
   "require-dev": {
     "phpunit/phpunit": "^13"
