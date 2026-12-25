@@ -107,9 +107,13 @@ final readonly class RemoteCall
     }
 
     /**
+     * A text as a call keeps it. What is said of a request outside its call —
+     * the failure raised for it, quoting the address asked — goes through here
+     * too: it is logged, shown and kept just as well.
+     *
      * @param list<string|null> $secrets
      */
-    private static function redact(
+    public static function redact(
         string $text,
         array $secrets
     ): string {

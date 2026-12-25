@@ -35,6 +35,15 @@ class RemoteCallTest extends TestCase
         $this->assertSame('{"error": "token [redacted] is revoked"}', $call->excerpt);
     }
 
+    public function testWhatIsSaidOfACallOutsideItIsRedactedTheSameWay(): void
+    {
+        // A failure raised, a status shown: the transport's wording quotes the address.
+        $this->assertSame(
+            'Idle timeout reached for "https://flex.test/statement?t=[redacted]&q=42".',
+            RemoteCall::redact('Idle timeout reached for "https://flex.test/statement?t=tok%2Fen%2B1234&q=42".', ['tok/en+1234'])
+        );
+    }
+
     public function testASecretIsFoundHoweverTheAddressEscapesIt(): void
     {
         $secret = 'ab/cd+ef g==';
