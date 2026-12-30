@@ -1,6 +1,6 @@
 # php-remote
 
-Version: 5.1.0
+Version: 5.1.1
 
 Registry, health checks and php-api client building for the external services a PHP app talks to
 
